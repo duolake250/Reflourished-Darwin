@@ -337,7 +337,28 @@ static void on_crash(int sig, siginfo_t *info, void *context)
     ucontext_t *uc = context;
     char thread[64] = ""; pthread_getname_np(pthread_self(), thread, sizeof(thread));
     fprintf(stderr, "\nCRASH: signal=%d fault=%p thread=%s pc=%#llx lr=%#llx\n",
-            sig, info->si_addr, thread, uc->uc_mcontext->__ss.__pc, uc->uc_mcontext->__ss.__lr);
+            sig, info->si_addr, thread, uc->uc_mcontext->__ss.__pc, uc->uc_mcontext->__ss.__lr\);
+    /* fork patch: dump registers and the frame chain, so a guest crash can
+     * be diagnosed from the log alone */
+    {
+        int i;
+        for (i = 0; i < 29; i++)
+            fprintf(stderr, "CRASHREG: x%d=%#llx\n", i,
+                    (unsigned long long)uc->uc_mcontext->__ss.__x[i]);
+        fprintf(stderr, "CRASHREG: sp=%#llx fp=%#llx\n",
+                (unsigned long long)uc->uc_mcontext->__ss.__sp,
+                (unsigned long long)uc->uc_mcontext->__ss.__fp);
+        {
+            unsigned long long fp = uc->uc_mcontext->__ss.__fp;
+            int depth = 0;
+            while (fp && depth < 24) {
+                unsigned long long *fr = (unsigned long long *)fp;
+                fprintf(stderr, "CRASHBT: #%d fp=%#llx lr=%#llx\n", depth, fp, fr[1]);
+                if (fr[0] <= fp) break;
+                fp = fr[0]; depth++;
+            }
+        }
+    }
     fflush(stderr);
     _exit(128 + sig);
 }
