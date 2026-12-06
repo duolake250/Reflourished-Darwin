@@ -42,7 +42,7 @@ without prior context.
   every launch. Without it, a successful online fetch atomically replaces
   the cache tar with the stock English one. The flag is per-login-session.
 
-## 2. Fonts — the shipping approach (in-place OBB patch)
+## 2. Fonts: the shipping approach (in-place OBB patch)
 
 - Game fonts live in RSB group 483 (`LoadingFonts`) inside the OBB
   (`main.675.com.ea.game.pvz2_rfl.obb`, stock size 1,435,484,160 bytes).
@@ -60,7 +60,7 @@ without prior context.
   closed. Crash forensics: the game installs its own crash handler
   (signal 11 logged to `pvz2.log`, no macOS `.ips`); failures land at a fixed
   offset in the resource-loading object graph (`libPVZ2.so` vaddr
-  0x1658a44), dereferencing a wild pointer — it is not a font parser and not
+  0x1658a44), dereferencing a wild pointer: it is not a font parser and not
   a checksum/validation branch.
 - Shipping font ("v20"): FB + GenSen Rounded 2 B grafts for the 350 most
   frequent missing Traditional chars + hint-stripped small fonts. Stream
@@ -69,7 +69,7 @@ without prior context.
 
 ## 3. Full-coverage fonts + OBB enlargement (the current frontier)
 
-Principle set by the project owner: **purely additive** — original fonts and
+Principle set by the project owner: **purely additive**: original fonts and
 original English are never modified or removed; CJK glyphs are only appended.
 
 - Union charset of the full translation (Traditional ∪ Simplified):
@@ -77,7 +77,7 @@ original English are never modified or removed; CJK glyphs are only appended.
 - FB needs only 1,177 appended glyphs (its stock cmap is GB-flavoured and
   already covers most Simplified chars) → 4,613,436 bytes.
 - BRIANNETOD needs all 4,308 → 1,874,620 bytes.
-- Resulting group stream: 3,787,491 bytes — 1,346,275 over the stock cap, so
+- Resulting group stream: 3,787,491 bytes: 1,346,275 over the stock cap, so
   the group must grow. Method: rebuild the OBB with the group enlarged and
   rewrite the RSB v4 group-info table (3,560 groups; record size 204;
   table at file offset 2,837,344): group 483 gets size 3,791,587,
@@ -89,7 +89,7 @@ original English are never modified or removed; CJK glyphs are only appended.
 - Open questions: (a) does the enlarged OBB boot on device (test pending);
   (b) does the slim shell accept a pre-existing data folder/OBB, or does it
   re-download and/or verify size/hash on first launch (if it verifies, the
-  check lives in the shell — this fork is where it would be patched).
+  check lives in the shell: this fork is where it would be patched).
 
 ## 4. Builds from this fork
 
