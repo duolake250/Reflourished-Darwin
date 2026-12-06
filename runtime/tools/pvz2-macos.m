@@ -430,11 +430,16 @@ static bool obb_download_needed(void)
     NSString *path = [obb_dir() stringByAppendingPathComponent:info[@"name"]];
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
     if (!attrs) return true;
+    /* Fork patch (LOCALIZATION.md): a local OBB with the right name is used
+     * as-is, whatever its size. The stock size check exists to catch another
+     * version's OBB, but it also rejects deliberately enlarged local OBBs
+     * (full-font mods) and forces a 1.3 GB re-download on every launch.
+     * Local file wins: present means use it. */
     long long have = [attrs[NSFileSize] longLongValue], want = [info[@"size"] longLongValue];
-    if (have == want) return false;
-    tl_log_line("macos: the OBB in the data folder is %lld bytes and this app wants %lld: it is downloaded again",
-                have, want);
-    return true;
+    if (have != want)
+        tl_log_line("macos: the OBB in the data folder is %lld bytes, this app names %lld: using the local one anyway (fork patch)",
+                    have, want);
+    return false;
 }
 
 /* A new game version's OBB has a new name, and the old one is 1.3 GB that nothing
