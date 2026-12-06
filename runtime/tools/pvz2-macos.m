@@ -337,7 +337,7 @@ static void on_crash(int sig, siginfo_t *info, void *context)
     ucontext_t *uc = context;
     char thread[64] = ""; pthread_getname_np(pthread_self(), thread, sizeof(thread));
     fprintf(stderr, "\nCRASH: signal=%d fault=%p thread=%s pc=%#llx lr=%#llx\n",
-            sig, info->si_addr, thread, uc->uc_mcontext->__ss.__pc, uc->uc_mcontext->__ss.__lr\);
+            sig, info->si_addr, thread, uc->uc_mcontext->__ss.__pc, uc->uc_mcontext->__ss.__lr);
     /* fork patch: dump registers and the frame chain, so a guest crash can
      * be diagnosed from the log alone */
     {
