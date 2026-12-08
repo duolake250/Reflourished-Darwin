@@ -215,11 +215,22 @@ void tl_cdn_fetch(const char *url, const char *method, const void *body, size_t 
         fetch.cache = cache_path && [[[NSURL URLWithString:fetch.url] path] isEqualToString:@"/cdn/1.5.0.main.tar"] ? @(cache_path) : nil;
         fetch.token = token; fetch.completion = completion; fetch.data = [NSMutableData new];
         if (!tl_cdn_allowed_url(url)) { completion(token, NULL); return; }
+        /* The two small config files always go live: the guest builds its
+         * start-transition state from them, and the offline fallback has no
+         * body to give for anything but the tar. Everything else follows
+         * TL_PVZ2_CDN, which now defaults to offline when unset; set it to
+         * "online" to fetch the tar live again. */
+        NSString *url_path = [[NSURL URLWithString:fetch.url] path];
+        BOOL small_config = [url_path isEqualToString:@"/cdn/AppInit.json"] ||
+            [url_path isEqualToString:@"/cdn/mc_1.5.0.json"];
         const char *mode = getenv("TL_PVZ2_CDN");
-        if (mode && !strcmp(mode, "offline")) {
+        BOOL offline = !mode || !strcmp(mode, "offline");
+        if (offline && !small_config) {
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [fetch fallback:@"forced offline"]; });
             return;
         }
+        if (offline && small_config)
+            tl_log_line("pvz2: CDN small config %s goes live in offline mode", url);
         NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:fetch.url]
             cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30];
         request.HTTPMethod = @(method);
