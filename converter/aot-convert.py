@@ -1546,6 +1546,30 @@ def patch_linked(path, e, lay, sv, stub_bytes, strict_refs=False, redirect=(),
                             "tramp": tramp_addr, "insn": insn})
         hook_at += HOOK_STUB_BYTES + HOOK_TRAMP_MAX
 
+    # Deliberate guest fixes, keyed by ELF address and checked against the word the
+    # supported build holds there: refuse rather than guess, like the hook pass above.
+    #
+    # The PrimeText glyph cache gets ONE texture page for every glyph the game will
+    # ever draw, its side tiered by the render target (the factory at 0x16B7168):
+    # 512, 1024 or 2048 px. Glyphs are never evicted, so a long Chinese almanac
+    # session fills the page and later glyphs are dropped silently -- the game even
+    # logs "no place to put this glyph into the glyph cache" as it drops them.
+    # Raising the two lower tiers one step (512 -> 1024, 1024 -> 2048) gives the
+    # page four times the area; 2048 is a size the engine itself picks on large
+    # displays, so nothing downstream assumes less. The words are the factory's
+    # `mov w9, #imm` (an ORR immediate); only the immediate's rotation field
+    # changes, which the cross-check shows: the patched 512 word is the word the
+    # 1024 tier already holds, and the patched 1024 word differs from the 2048
+    # tier's `mov w8, #0x800` only in its register field.
+    for v, want, new in ((0x16B71DC, 0x321603E9, 0x321503E9),   # the 1024 tier -> 2048
+                         (0x16B71E8, 0x321703E9, 0x321603E9)):  # the  512 tier -> 1024
+        off = code["offset"] + (v - lay["code_base"])
+        if u32(b, off) != want:
+            raise Bail(f"the glyph-cache tier at {v:#x} holds {u32(b, off):#010x}, "
+                       f"not the {want:#010x} the supported build has: refusing to "
+                       "patch a word that is not the one measured")
+        put(off, new, "glyph-cache-tier", v)
+
     if os.environ.get("AOT_TRACE_PATCH"):
         for pt in patches[:40]:
             print("  patch %s vaddr %#x off %#x -> file now %#010x" % (
