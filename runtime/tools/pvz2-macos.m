@@ -2588,6 +2588,94 @@ static NSButton *round_button(NSString *symbol, NSString *tip, SEL action, NSVie
 - (void)rightMouseDragged:(NSEvent *)event { [self mouseMoved:event]; [self touch:1 event:event]; }
 - (void)rightMouseUp:(NSEvent *)event { [self touch:3 event:event]; }
 
+/* Scrolling, as a drag.
+ *
+ * The game scrolls its lists by dragging, and it has no notion of a wheel:
+ * nothing in the guest reads one. A scroll gesture is therefore turned into
+ * the drag it means -- the finger goes down where the pointer is, travels
+ * against the scroll delta (scrolling down means the content is dragged up),
+ * and comes up when the gesture ends. Trackpads and the Magic Mouse report
+ * one long gesture with a beginning and an end, so the finger stays down
+ * across its events; a plain wheel reports separate notches, and each notch
+ * is a short drag of its own. A gesture whose end AppKit never delivers is
+ * ended by a timer instead, on the same pattern as the packet in hand: a
+ * finger left down for good would make every later tap do nothing. */
+static bool scroll_finger_down;
+static NSPoint scroll_finger_point;
+static uint32_t scroll_generation;
+
+- (void)scrollFingerUp
+{
+    if (!scroll_finger_down) return;
+    scroll_finger_down = false;
+    [self windowTap:3 at:scroll_finger_point];
+}
+
+- (void)scrollWheel:(NSEvent *)event
+{
+    if (!atomic_load(&ready)) { [super scrollWheel:event]; return; }
+    double dx, dy;
+    if (event.hasPreciseScrollingDeltas) {
+        dx = event.scrollingDeltaX;
+        dy = event.scrollingDeltaY;
+    } else {
+        /* A wheel notch is a line, not a point count: give it a travel a
+         * list notices, in the same points the precise devices report. */
+        dx = event.deltaX * 24.0;
+        dy = event.deltaY * 24.0;
+    }
+    if (dx == 0 && dy == 0) return;
+    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    if (!event.hasPreciseScrollingDeltas) {
+        /* One notch, one whole drag: down where the pointer is, a few steps
+         * against the delta, and up again, as the packet plant does. */
+        [self windowTap:0 at:p];
+        for (int i = 1; i <= 5; i++) {
+            double t = (double)i / 5.0;
+            [self windowTap:1 at:NSMakePoint(p.x - dx * t, p.y - dy * t)];
+            usleep(12000);
+        }
+        [self windowTap:3 at:NSMakePoint(p.x - dx, p.y - dy)];
+        return;
+    }
+    NSEventPhase phase = event.phase;
+    NSEventPhase momentum = event.momentumPhase;
+    if (phase == NSEventPhaseBegan ||
+        (momentum == NSEventPhaseBegan && !scroll_finger_down)) {
+        scroll_finger_point = p;
+        scroll_finger_down = true;
+        [self windowTap:0 at:p];
+    } else if (!scroll_finger_down) {
+        /* The beginning was missed (the gesture started over another app):
+         * take the finger down where the pointer is now rather than drop
+         * the whole gesture. */
+        scroll_finger_point = p;
+        scroll_finger_down = true;
+        [self windowTap:0 at:p];
+    }
+    scroll_finger_point.x -= dx;
+    scroll_finger_point.y -= dy;
+    /* The finger stays over the window: a long scroll in one direction
+     * would otherwise walk it far outside, and the walk back would eat the
+     * next scroll the other way. */
+    scroll_finger_point.x = fmin(fmax(scroll_finger_point.x, 0), self.bounds.size.width);
+    scroll_finger_point.y = fmin(fmax(scroll_finger_point.y, 0), self.bounds.size.height);
+    [self windowTap:1 at:scroll_finger_point];
+    uint32_t generation = ++scroll_generation;
+    if (phase == NSEventPhaseEnded || phase == NSEventPhaseCancelled ||
+        momentum == NSEventPhaseEnded || momentum == NSEventPhaseCancelled) {
+        [self scrollFingerUp];
+        return;
+    }
+    /* The end is normally delivered; if it is not, the finger comes up a
+     * moment after the last event of the gesture. */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (scroll_generation != generation) return;
+        [self scrollFingerUp];
+    });
+}
+
 /* The guest asks for a keyboard when the player taps the name field
  * (Device_ShowKeyboard). On a Mac the keyboard is already there, so all that is
  * needed is for this view to be the one that gets the keys -- and for the guest to
