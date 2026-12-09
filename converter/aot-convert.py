@@ -1563,6 +1563,11 @@ def patch_linked(path, e, lay, sv, stub_bytes, strict_refs=False, redirect=(),
     # tier's `mov w8, #0x800` only in its register field.
     for v, want, new in ((0x16B71DC, 0x321603E9, 0x321503E9),   # the 1024 tier -> 2048
                          (0x16B71E8, 0x321703E9, 0x321603E9)):  # the  512 tier -> 1024
+        # This pass runs once per guest library, and the factory exists only in
+        # the game's own library: an address outside this library's code image
+        # means this is one of the support libraries, so there is nothing to do.
+        if not (lay["code_base"] <= v < lay["code_base"] + len(lay["code"])):
+            continue
         off = code["offset"] + (v - lay["code_base"])
         if u32(b, off) != want:
             raise Bail(f"the glyph-cache tier at {v:#x} holds {u32(b, off):#010x}, "
