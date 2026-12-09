@@ -2592,22 +2592,35 @@ static NSButton *round_button(NSString *symbol, NSString *tip, SEL action, NSVie
  *
  * The game scrolls its lists by dragging, and it has no notion of a wheel:
  * nothing in the guest reads one. A scroll gesture is therefore turned into
- * the drag it means -- the finger goes down where the pointer is, travels
- * against the scroll delta (scrolling down means the content is dragged up),
- * and comes up when the gesture ends. Trackpads and the Magic Mouse report
- * one long gesture with a beginning and an end, so the finger stays down
- * across its events; a plain wheel reports separate notches, and each notch
- * is a short drag of its own. A gesture whose end AppKit never delivers is
- * ended by a timer instead, on the same pattern as the packet in hand: a
- * finger left down for good would make every later tap do nothing. */
+ * the drag it means -- the finger goes down where the pointer is and travels
+ * with the scroll delta, and comes up when the gesture ends. Travelling with
+ * the delta is what keeps the content under the player's fingers: AppKit
+ * has already turned the deltas the way this machine's scrolling preference
+ * points, so adding them to the finger reproduces the direction every other
+ * app on the machine uses. (The first version travelled against the delta,
+ * which felt exactly backwards.) The travel is measured from where the
+ * finger went down, and a gesture is locked to its dominant axis once one
+ * axis has clearly won: a mostly vertical swipe carries a little sideways
+ * jitter in every event, and without the lock that jitter walks a sideways
+ * list -- the world menu -- steadily to one side. Trackpads and the Magic
+ * Mouse report one long gesture with a beginning and an end, so the finger
+ * stays down across its events; a plain wheel reports separate notches, and
+ * each notch is a short drag of its own, along its larger axis. A gesture
+ * whose end AppKit never delivers is ended by a timer instead, on the same
+ * pattern as the packet in hand: a finger left down for good would make
+ * every later tap do nothing. */
 static bool scroll_finger_down;
 static NSPoint scroll_finger_point;
+static NSPoint scroll_down_point;
+static double scroll_acc_x, scroll_acc_y;
+static int scroll_axis;
 static uint32_t scroll_generation;
 
 - (void)scrollFingerUp
 {
     if (!scroll_finger_down) return;
     scroll_finger_down = false;
+    scroll_axis = 0;
     [self windowTap:3 at:scroll_finger_point];
 }
 
@@ -2628,33 +2641,44 @@ static uint32_t scroll_generation;
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     if (!event.hasPreciseScrollingDeltas) {
         /* One notch, one whole drag: down where the pointer is, a few steps
-         * against the delta, and up again, as the packet plant does. */
+         * with the delta along its larger axis, and up again, as the packet
+         * plant does. */
+        if (fabs(dx) > fabs(dy)) dy = 0; else dx = 0;
         [self windowTap:0 at:p];
         for (int i = 1; i <= 5; i++) {
             double t = (double)i / 5.0;
-            [self windowTap:1 at:NSMakePoint(p.x - dx * t, p.y - dy * t)];
+            [self windowTap:1 at:NSMakePoint(p.x + dx * t, p.y + dy * t)];
             usleep(12000);
         }
-        [self windowTap:3 at:NSMakePoint(p.x - dx, p.y - dy)];
+        [self windowTap:3 at:NSMakePoint(p.x + dx, p.y + dy)];
         return;
     }
     NSEventPhase phase = event.phase;
     NSEventPhase momentum = event.momentumPhase;
     if (phase == NSEventPhaseBegan ||
         (momentum == NSEventPhaseBegan && !scroll_finger_down)) {
-        scroll_finger_point = p;
+        scroll_down_point = scroll_finger_point = p;
+        scroll_acc_x = scroll_acc_y = 0;
+        scroll_axis = 0;
         scroll_finger_down = true;
         [self windowTap:0 at:p];
     } else if (!scroll_finger_down) {
         /* The beginning was missed (the gesture started over another app):
          * take the finger down where the pointer is now rather than drop
          * the whole gesture. */
-        scroll_finger_point = p;
+        scroll_down_point = scroll_finger_point = p;
+        scroll_acc_x = scroll_acc_y = 0;
+        scroll_axis = 0;
         scroll_finger_down = true;
         [self windowTap:0 at:p];
     }
-    scroll_finger_point.x -= dx;
-    scroll_finger_point.y -= dy;
+    scroll_acc_x += dx;
+    scroll_acc_y += dy;
+    if (!scroll_axis && (fabs(scroll_acc_x) >= 4 || fabs(scroll_acc_y) >= 4))
+        scroll_axis = fabs(scroll_acc_x) > fabs(scroll_acc_y) ? 1 : 2;
+    scroll_finger_point = scroll_down_point;
+    if (scroll_axis != 2) scroll_finger_point.x += scroll_acc_x;
+    if (scroll_axis != 1) scroll_finger_point.y += scroll_acc_y;
     /* The finger stays over the window: a long scroll in one direction
      * would otherwise walk it far outside, and the walk back would eat the
      * next scroll the other way. */
